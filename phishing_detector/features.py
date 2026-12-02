@@ -1,8 +1,4 @@
-"""Інтерпретовані ознаки URL (лише для пояснення результату користувачу).
-
-Нейромережа НЕ використовує ці ознаки — вона працює безпосередньо із символами.
-Таблиця потрібна, щоб людині було легше зрозуміти, чому URL виглядає підозріло.
-"""
+"""Інтерпретовані ознаки URL (лише для пояснення результату користувачу)."""
 import re
 from typing import Dict, List
 from urllib.parse import urlparse
@@ -46,7 +42,7 @@ class URLFeatureAnalyzer:
         scheme = parsed.scheme if parsed and "://" in raw else None
 
         def row(name, value, suspicious):
-            return {"Ознака": name, "Значення": str(value), "Підозріло": "⚠️ так" if suspicious else "—"}
+            return {"Ознака": name, "Значення": str(value), "Підозріло": "так" if suspicious else "—"}
 
         return [
             row("Довжина URL", len(raw), len(raw) > 75),

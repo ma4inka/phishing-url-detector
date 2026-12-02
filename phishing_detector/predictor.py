@@ -48,12 +48,6 @@ class PhishingPredictor:
         return {"url": url, "probability": prob, "is_phishing": prob >= thr, "threshold": thr}
 
     def explain(self, url: str, window: int = 3) -> List[Tuple[str, float]]:
-        """Важливість кожного символу методом оклюзії.
-
-        Для кожної позиції i символи в вікні навколо i замінюються на UNK, а
-        важливість = p(фішинг) до заміни − p після. Додатне значення означає,
-        що символ підвищує підозру моделі, від'ємне — знижує.
-        """
         chars = self.tokenizer.tokens(url)
         n = len(chars)
         if n == 0:

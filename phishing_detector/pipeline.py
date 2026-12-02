@@ -1,4 +1,3 @@
-"""Клас TrainingPipeline: повний цикл «дані → навчання → оцінка → збереження»."""
 import json
 import random
 from dataclasses import asdict

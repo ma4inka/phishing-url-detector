@@ -9,20 +9,26 @@ from phishing_detector.data_loader import DatasetLoader
 from phishing_detector.features import URLFeatureAnalyzer
 from phishing_detector.pipeline import TrainingPipeline
 from phishing_detector.predictor import PhishingPredictor
+from style import apply_style
 
-st.set_page_config(page_title="Детектор фішингових URL", page_icon="🎣", layout="wide")
+st.set_page_config(page_title="Виявлення фішингових URL", layout="wide")
+apply_style()
 
-PLACEHOLDER = "— оберіть приклад —"
+PLACEHOLDER = "Оберіть приклад"
 EXAMPLES = {
     "Легітимний: Wikipedia": "https://www.wikipedia.org/wiki/Neural_network",
     "Легітимний: GitHub": "https://github.com/pytorch/pytorch",
     "Легітимний: Google Accounts": "https://accounts.google.com/signin/v2/identifier",
     "Підозрілий: бренд у піддомені": "http://paypal.com.secure-login-verify.xyz/update-account.php?id=83af92c1",
-    "Підозрілий: typosquatting": "http://paypa1-account-verify.top/login.php",
+    "Підозрілий: підміна символів": "http://paypa1-account-verify.top/login.php",
     "Підозрілий: IP-адреса": "http://192.168.44.12:8080/wp-includes/secure/login.php",
     "Підозрілий: символ @": "https://google.com@free-gift-claim.tk/auth",
     "Підозрілий: безкоштовний хостинг": "https://monobank-security-x7k2q.weebly.com/signin",
 }
+
+
+def label(text: str) -> None:
+    st.markdown(f'<div class="label">{html.escape(text)}</div>', unsafe_allow_html=True)
 
 
 @st.cache_resource(show_spinner=False)
@@ -39,12 +45,12 @@ def get_predictor():
 def training_form(key: str):
     """Форма навчання/перенавчання моделі прямо в застосунку."""
     with st.form(key):
-        source = st.radio("Джерело даних", ["Синтетичний датасет", "Власний CSV"], horizontal=True)
-        n_samples = st.number_input("Розмір синтетичного датасету", 2000, 200000, 20000, step=2000)
+        source = st.radio("Джерело даних", ["Синтетичний набір", "Власний CSV"], horizontal=True)
+        n_samples = st.number_input("Розмір синтетичного набору", 2000, 200000, 20000, step=2000)
         epochs = st.slider("Кількість епох", 2, 30, 8)
         csv_file = st.file_uploader("CSV зі стовпцями url та label", type=["csv"])
-        invert = st.checkbox("Інвертувати мітки (у CSV 1 = легітимний)")
-        submitted = st.form_submit_button("🚀 Навчити модель")
+        invert = st.checkbox("Інвертувати мітки (у CSV 1 означає легітимний)")
+        submitted = st.form_submit_button("Навчити модель")
 
     if not submitted:
         return
@@ -57,60 +63,74 @@ def training_form(key: str):
         else:
             df = DatasetLoader.synthetic(int(n_samples))
     except Exception as exc:  # noqa: BLE001
-        st.error(f"Помилка підготовки даних: {exc}")
+        st.error(f"Не вдалося підготувати дані: {exc}")
         return
 
-    bar = st.progress(0.0, text="Старт…")
+    bar = st.progress(0.0, text="Починаємо")
 
     def cb(frac: float, msg: str):
         bar.progress(min(max(frac, 0.0), 1.0), text=msg)
 
-    pipeline = TrainingPipeline(ModelConfig(), TrainConfig(epochs=int(epochs)))
-    pipeline.run(df, progress_callback=cb)
+    TrainingPipeline(ModelConfig(), TrainConfig(epochs=int(epochs))).run(df, progress_callback=cb)
     st.session_state["just_trained"] = True
     st.rerun()
 
 
 def importance_html(pairs) -> str:
-    """Теплова карта символів: червоний — підвищує підозру, зелений — знижує."""
+    """Карта символів: теплий червоний підвищує підозру, зелений знижує."""
     if not pairs:
         return ""
     max_abs = max(abs(v) for _, v in pairs) or 1.0
     spans = []
     for ch, v in pairs:
-        alpha = min(1.0, abs(v) / max_abs) * 0.85
-        color = f"rgba(220,53,69,{alpha:.2f})" if v > 0 else f"rgba(40,167,69,{alpha:.2f})"
-        spans.append(f'<span style="background-color:{color};padding:2px 0;">{html.escape(ch)}</span>')
-    return ('<div style="font-family:monospace;font-size:1.15rem;word-break:break-all;line-height:2;">'
-            + "".join(spans) + "</div>")
+        a = min(1.0, abs(v) / max_abs) * 0.75
+        color = f"rgba(241,94,108,{a:.2f})" if v > 0 else f"rgba(30,215,96,{a:.2f})"
+        spans.append(f'<span style="background-color:{color};">{html.escape(ch)}</span>')
+    return '<div class="chars">' + "".join(spans) + "</div>"
 
 
-# ------------------------------------------------------------------ UI
-st.title("🎣 Виявлення фішингових вебсайтів за URL")
-st.caption("Нейромережа Char-CNN + BiLSTM + Attention аналізує URL посимвольно, без ручних ознак.")
+def verdict_box(is_phishing: bool, prob: float) -> None:
+    cls = "bad" if is_phishing else "good"
+    title = "Ймовірно фішинг" if is_phishing else "Схоже на легітимну адресу"
+    st.markdown(
+        f'<div class="verdict {cls}"><div class="verdict-title">{title}</div>'
+        f'<div class="verdict-sub">Ймовірність фішингу: {prob:.1%}</div></div>'
+        f'<div class="bar"><span style="width:{prob * 100:.1f}%"></span></div>',
+        unsafe_allow_html=True,
+    )
+
+
+# ------------------------------------------------------------------ сторінка
+st.markdown(
+    '<div class="page-title">Виявлення фішингових URL-адрес</div>'
+    '<div class="page-sub">Нейромережа CNN + BiLSTM + Attention аналізує адресу посимвольно, '
+    'без ручних ознак.</div>',
+    unsafe_allow_html=True,
+)
 
 predictor = get_predictor()
 
 if st.session_state.pop("just_trained", False):
-    st.success("Модель успішно навчено та збережено!")
+    st.success("Модель навчено та збережено.")
 
 if predictor is None:
-    st.warning("Навчену модель не знайдено. Навчіть її (займе кілька хвилин на CPU) або виконайте `python train.py`.")
+    st.warning("Навченої моделі ще немає. Навчіть її тут (кілька хвилин на CPU) "
+               "або виконайте у терміналі команду python train.py.")
     training_form("train_first")
     st.stop()
 
 with st.sidebar:
-    st.header("⚙️ Налаштування")
+    st.header("Налаштування")
     threshold = st.slider("Поріг класифікації", 0.05, 0.95, float(predictor.threshold), 0.05,
-                          help="Якщо ймовірність фішингу ≥ порогу, URL вважається фішинговим.")
-    st.caption("Менший поріг → вища повнота (менше пропущених фішингових сайтів), але більше хибних тривог.")
+                          help="Якщо ймовірність фішингу не менша за поріг, адреса вважається фішинговою.")
+    st.caption("Менший поріг: менше пропущених загроз, але більше хибних тривог.")
     n_par = sum(p.numel() for p in predictor.model.parameters())
-    st.metric("Параметрів моделі", f"{n_par:,}")
-    with st.expander("🔁 Перенавчити модель"):
+    st.metric("Параметрів моделі", f"{n_par:,}".replace(",", " "))
+    with st.expander("Перенавчити модель"):
         training_form("retrain")
 
 tab_check, tab_batch, tab_metrics, tab_about = st.tabs(
-    ["🔍 Перевірка URL", "📋 Пакетна перевірка", "📊 Якість моделі", "📘 Про метод"]
+    ["Перевірка URL", "Пакетна перевірка", "Якість моделі", "Про метод"]
 )
 
 # ---------------------------------------------------------- перевірка одного URL
@@ -120,33 +140,34 @@ with tab_check:
         if choice and choice != PLACEHOLDER:
             st.session_state["url_input"] = EXAMPLES[choice]
 
-    st.selectbox("Приклади", [PLACEHOLDER] + list(EXAMPLES), key="example_select", on_change=_fill_example)
-    url = st.text_input("Введіть URL для перевірки", key="url_input", placeholder="https://example.com/login")
+    label("Приклади")
+    st.selectbox("Приклади", [PLACEHOLDER] + list(EXAMPLES), key="example_select",
+                 on_change=_fill_example, label_visibility="collapsed")
+    label("Адреса для перевірки")
+    url = st.text_input("Адреса", key="url_input", placeholder="https://example.com/login",
+                        label_visibility="collapsed")
 
     if st.button("Перевірити", type="primary") and url.strip():
         res = predictor.predict(url, threshold=threshold)
-        prob = res["probability"]
-        c1, c2 = st.columns([1, 2])
-        with c1:
-            if res["is_phishing"]:
-                st.error("🚨 Ймовірно ФІШИНГ")
-            else:
-                st.success("✅ Схоже на легітимний URL")
-            st.metric("Ймовірність фішингу", f"{prob:.1%}")
-            st.progress(prob)
-        with c2:
-            st.markdown("**Внесок символів у рішення моделі** (метод оклюзії; "
-                        "🟥 підвищує підозру, 🟩 знижує)")
+        left, right = st.columns([1, 2], gap="large")
+        with left:
+            verdict_box(res["is_phishing"], res["probability"])
+        with right:
+            label("Внесок символів у рішення")
+            st.markdown('<div class="legend">Метод оклюзії.'
+                        '<span class="sw" style="background:rgba(241,94,108,.8)"></span>підвищує підозру'
+                        '<span class="sw" style="background:rgba(30,215,96,.8)"></span>знижує</div>',
+                        unsafe_allow_html=True)
             st.markdown(importance_html(predictor.explain(url)), unsafe_allow_html=True)
 
-        st.markdown("**Інтерпретовані ознаки URL** (довідково; модель їх не використовує)")
+        label("Ознаки адреси (довідково, модель їх не використовує)")
         st.dataframe(pd.DataFrame(URLFeatureAnalyzer().analyze(url)), hide_index=True)
 
 # ---------------------------------------------------------- пакетна перевірка
 with tab_batch:
-    st.write("Завантажте CSV зі стовпцем `url` або вставте список URL (по одному в рядок).")
+    st.write("Завантажте CSV зі стовпцем url або вставте список адрес, по одній у рядок.")
     up = st.file_uploader("CSV-файл", type=["csv"], key="batch_csv")
-    text = st.text_area("або список URL", height=150, key="batch_text")
+    text = st.text_area("Або список адрес", height=150, key="batch_text")
 
     urls = []
     if up is not None:
@@ -171,7 +192,7 @@ with tab_batch:
         st.dataframe(out, hide_index=True,
                      column_config={"Ймовірність фішингу": st.column_config.ProgressColumn(
                          "Ймовірність фішингу", min_value=0.0, max_value=1.0, format="%.3f")})
-        st.download_button("⬇️ Завантажити результати (CSV)", out.to_csv(index=False).encode("utf-8"),
+        st.download_button("Завантажити результати (CSV)", out.to_csv(index=False).encode("utf-8"),
                            file_name="predictions.csv", mime="text/csv")
 
 # ---------------------------------------------------------- метрики
@@ -179,18 +200,18 @@ with tab_metrics:
     meta = predictor.metadata
     m = meta.get("metrics") or {}
     if m:
-        st.subheader("Метрики на тестовій вибірці")
+        label("Метрики на тестовій вибірці")
         cols = st.columns(5)
         cols[0].metric("Accuracy", f"{m['accuracy']:.4f}")
         cols[1].metric("Precision", f"{m['precision']:.4f}")
         cols[2].metric("Recall", f"{m['recall']:.4f}")
         cols[3].metric("F1", f"{m['f1']:.4f}")
-        cols[4].metric("ROC AUC", f"{m['roc_auc']:.4f}" if m.get("roc_auc") is not None else "—")
+        cols[4].metric("ROC AUC", f"{m['roc_auc']:.4f}" if m.get("roc_auc") is not None else "н/д")
         info = meta.get("dataset_info") or {}
         if info:
-            st.caption(f"Датасет: {info['total']} URL (train {info['train']} / val {info['val']} / "
-                       f"test {info['test']}), частка фішингу {info['phishing_share']:.1%}. "
-                       f"Навчено: {meta.get('trained_at', '—')}")
+            st.caption(f"Набір даних: {info['total']} адрес (навчання {info['train']}, валідація {info['val']}, "
+                       f"тест {info['test']}), частка фішингу {info['phishing_share']:.1%}. "
+                       f"Навчено: {meta.get('trained_at', 'невідомо')}.")
     img_cols = st.columns(3)
     for col, (fname, cap) in zip(img_cols, [("training_history.png", "Криві навчання"),
                                             ("confusion_matrix.png", "Матриця помилок"),
@@ -201,23 +222,22 @@ with tab_metrics:
 
 # ---------------------------------------------------------- про метод
 with tab_about:
-    st.markdown("""
+    st.markdown("""                                                                                                                             
 ### Архітектура
 ```
-URL → нормалізація → символьні індекси → Embedding
-    → 3 паралельні Conv1D (ядра 3, 5, 7) + BatchNorm
-    → BiLSTM
-    → Attention-pooling ⊕ Max-pooling
-    → Dense → Sigmoid (ймовірність фішингу)
+URL, нормалізація, символьні індекси, Embedding
+    три паралельні Conv1D (ядра 3, 5, 7) і BatchNorm                                                                                                        
+    BiLSTM
+    attention-pooling разом із max-pooling
+    Dense, Sigmoid (ймовірність фішингу)
 ```
-* **Char-CNN** виділяє локальні символьні n-грами (`paypa`, `-login`, `.com.`, `xn--`).
-* **BiLSTM** враховує порядок та контекст частин URL (домен, шлях, параметри).
-* **Attention + Max-pooling** агрегують інформацію з усієї послідовності.
-* **Пояснення** будується методом оклюзії: символи по черзі маскуються, і вимірюється зміна ймовірності.
+* Згорткові шари виділяють локальні фрагменти адреси (`paypa`, `-login`, `.com.`, `xn--`).
+* BiLSTM враховує порядок і контекст частин адреси: домен, шлях, параметри.
+* Attention і max-pooling збирають підсумок по всій послідовності.
+* Пояснення будується методом оклюзії: символи по черзі маскуються, і вимірюється зміна ймовірності.
 
 ### Обмеження
-Модель аналізує лише текст URL. Вона не бачить вміст сторінки, вік домену, TLS-сертифікат тощо.
-Результат — ймовірнісна оцінка, а не гарантія безпеки; для production її слід комбінувати з іншими джерелами
-(чорні списки, аналіз сторінки). Якість залежить від навчального датасету — для достовірних результатів
-використовуйте реальні дані (PhishTank, OpenPhish, Tranco тощо).
+Модель бачить лише текст адреси: вміст сторінки, вік домену чи сертифікат вона не аналізує.
+Результат є оцінкою ймовірності, а не гарантією безпеки. Якість залежить від навчального набору,
+тому для достовірних результатів потрібні реальні дані (PhishTank, OpenPhish, Tranco).
 """)
